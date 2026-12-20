@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gezy Playlist — Playlist Folder Lokal</title>
+<!--
+  Gezy Playlist (prototipe)
+  Contoh mandiri: membuka folder video/lagu di laptop dan memutarnya berurutan.
+  Berkas tetap lokal di browser (object URL), tidak diunggah ke mana pun.
+  Belum terintegrasi dengan player/skin Video.js 10 di repo ini.
+-->
+<style>
+  :root{
+    --bg:#0b1020; --panel:#121a33; --panel2:#182242; --text:#eef2ff; --muted:#9aa7c7;
+    --accent:#38bdf8; --accent2:#a78bfa; --line:#26335f; --danger:#fb7185; --warn:#fbbf24;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+       background:radial-gradient(1000px 500px at 20% -10%,#1d2b5c,var(--bg));
+       color:var(--text);min-height:100vh}
+  header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;
+         padding:14px 18px;border-bottom:1px solid var(--line)}
+  header h1{font-size:19px;margin:0}
+  header .sub{color:var(--muted);font-size:12px;width:100%}
+  .spacer{flex:1}
+  button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--panel2);
+         color:var(--text);border-radius:10px;padding:8px 13px;font-size:14px}
+  button:hover{border-color:var(--accent)}
+  button.primary{background:linear-gradient(90deg,var(--accent),var(--accent2));
+                 color:#08111f;font-weight:700;border:none}
+  button.on{outline:2px solid var(--accent);color:var(--accent);font-weight:700}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:14px;
+       padding:14px 18px;align-items:start}
+  @media(max-width:900px){main{grid-template-columns:1fr}}
+  .stage{background:#000;border-radius:16px;overflow:hidden;position:relative;
+         box-shadow:0 14px 40px #0009}
+  video{width:100%;aspect-ratio:16/9;display:block;
+        background:linear-gradient(135deg,#0f2a5c,#6d28d9 55%,#db2777)}
+  .audioFace{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;
+             justify-content:center;gap:10px;text-align:center;padding:20px;
+             background:linear-gradient(135deg,#0f2a5c,#6d28d9 55%,#db2777)}
+  .audioFace.show{display:flex}
+  .audioFace .disc{width:110px;height:110px;border-radius:50%;
+                   background:radial-gradient(circle,#111 0 18%,#222 19% 60%,#111 61%);
+                   border:3px solid #ffffff55;animation:spin 6s linear infinite;
+                   animation-play-state:paused}
+  .audioFace.playing .disc{animation-play-state:running}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .now{padding:12px 4px 0}
+  .now b{font-size:17px;word-break:break-word}
+  .now div{color:var(--muted);font-size:13px;margin-top:2px;word-break:break-all}
+  .controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+  .controls .big{width:52px;height:52px;border-radius:50%;font-size:20px}
+  input[type=range]{accent-color:var(--accent)}
+  #seek{width:100%;margin-top:14px}
+  .times{display:flex;justify-content:space-between;color:var(--muted);font-size:12px}
+  select{background:var(--panel2);color:var(--text);border:1px solid var(--line);
+         border-radius:8px;padding:7px}
+  aside{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px}
+  aside h2{font-size:15px;margin:2px 0 8px}
+  #search{width:100%;padding:9px 11px;border-radius:10px;border:1px solid var(--line);
+          background:var(--panel2);color:var(--text);font:inherit}
+  #list{list-style:none;margin:10px 0 0;padding:0;max-height:62vh;overflow:auto}
+  #list li{display:flex;gap:9px;align-items:center;padding:9px;border-radius:10px;
+           cursor:pointer;border:1px solid transparent}
+  #list li:hover{background:var(--panel2)}
+  #list li.active{background:#1b2a57;border-color:var(--accent)}
+  #list .no{color:var(--muted);font-size:12px;width:30px;text-align:right;flex:none}
+  #list .meta{min-width:0;flex:1}
+  #list .name{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #list .path{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;
+              text-overflow:ellipsis}
+  #list .kind{font-size:10px;border:1px solid var(--line);border-radius:99px;
+              padding:2px 7px;color:var(--muted);flex:none}
+  #list .kind.warn{color:var(--warn);border-color:var(--warn)}
+  #list .del{flex:none;padding:3px 8px;color:var(--danger)}
+  .empty{color:var(--muted);font-size:14px;line-height:1.55;padding:14px 4px}
+  .dropHint{border:1.5px dashed var(--line);border-radius:12px;padding:12px;
+            text-align:center;color:var(--muted);font-size:13px;margin-top:10px}
+  body.dragging .dropHint{border-color:var(--accent);color:var(--accent)}
+  footer{padding:0 18px 18px;color:var(--muted);font-size:12px;line-height:1.6}
+  kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2px;
+      border-radius:5px;padding:0 5px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Gezy Playlist</h1>
+  <span style="color:var(--muted);font-size:13px">prototipe playlist folder lokal</span>
+  <span class="spacer"></span>
+  <button class="primary" id="openFolder">Buka Folder</button>
+  <button id="addFiles">Tambah Berkas</button>
+  <button id="clear">Bersihkan</button>
+  <div class="sub">Pilih folder berisi video/lagu di laptop — puluhan berkas sekaligus masuk
+    daftar dan diputar berurutan. Berkas tidak diunggah ke mana pun; semuanya berjalan
+    lokal di browser.</div>
+  <input type="file" id="folderInput" webkitdirectory multiple hidden>
+  <input type="file" id="fileInput" multiple accept="video/*,audio/*,.mkv,.avi,.flac" hidden>
+</header>
+
+<main>
+  <section>
+    <div class="stage" id="stage">
+      <video id="player" playsinline></video>
+      <div class="audioFace" id="audioFace">
+        <div class="disc"></div>
+        <div id="audioTitle" style="font-weight:700;max-width:90%"></div>
+        <div style="opacity:.85;font-size:13px">sedang memutar audio</div>
+      </div>
+    </div>
+    <div class="now">
+      <b id="nowTitle">Belum ada yang diputar</b>
+      <div id="nowPath">Buka folder atau seret berkas ke halaman ini untuk mulai.</div>
+    </div>
+    <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Posisi putar">
+    <div class="times"><span id="tCur">0:00</span><span id="tDur">0:00</span></div>
+    <div class="controls">
+      <button id="prev" title="Sebelumnya (P)">⏮</button>
+      <button id="play" class="big primary" title="Putar/Jeda (Spasi)">▶</button>
+      <button id="next" title="Berikutnya (N)">⏭</button>
+      <button id="shuffle" title="Acak">🔀 Acak</button>
+      <button id="repeat" title="Ulang">🔁 Ulang: mati</button>
+      <span class="spacer"></span>
+      <label style="font-size:13px;color:var(--muted)">Volume
+        <input type="range" id="vol" min="0" max="100" value="90"
+               style="width:90px;vertical-align:middle" aria-label="Volume">
+      </label>
+      <select id="speed" title="Kecepatan putar">
+        <option value="0.5">0,5×</option>
+        <option value="0.75">0,75×</option>
+        <option value="1" selected>1×</option>
+        <option value="1.25">1,25×</option>
+        <option value="1.5">1,5×</option>
+        <option value="2">2×</option>
+      </select>
+      <button id="pip" title="Picture-in-picture">PiP</button>
+      <button id="full" title="Layar penuh (F)">⛶</button>
+    </div>
+  </section>
+
+  <aside>
+    <h2>Daftar Putar <span id="count" style="color:var(--muted);font-weight:400"></span></h2>
+    <input id="search" type="search" placeholder="Cari judul…">
+    <ul id="list"></ul>
+    <div class="empty" id="empty">Daftar masih kosong.<br><br>
+      Klik <b>Buka Folder</b> lalu pilih folder video/lagu — subfolder ikut terbaca dan
+      urutannya mengikuti nama berkas (01, 02, 03, …).</div>
+    <div class="dropHint">atau seret folder / berkas ke sini</div>
+  </aside>
+</main>
+
+<footer>
+  Pintasan: <kbd>Spasi</kbd> putar/jeda · <kbd>N</kbd> berikutnya · <kbd>P</kbd> sebelumnya ·
+  <kbd>←</kbd>/<kbd>→</kbd> mundur/maju 10 detik · <kbd>F</kbd> layar penuh ·
+  <kbd>M</kbd> bisu.<br>
+  Format yang lancar di browser: MP4, WebM, MP3, M4A, OGG, WAV, FLAC. MKV/AVI ditandai
+  kuning karena sering tidak didukung browser — berkas seperti itu dilewati otomatis
+  kalau gagal diputar.
+</footer>
+
+<script>
+"use strict";
+
+var VIDEO_EXT = ["mp4", "webm", "mov", "m4v", "ogv", "mkv", "avi"];
+var AUDIO_EXT = ["mp3", "m4a", "ogg", "oga", "wav", "flac", "aac", "opus", "weba"];
+var RISKY_EXT = ["mkv", "avi"]; // sering tidak bisa diputar browser
+
+function $(id) { return document.getElementById(id); }
+var player = $("player");
+
+var items = [];      // {file, name, path, kind, risky, url}
+var current = -1;    // indeks yang sedang diputar
+var shuffle = false;
+var repeat = 0;      // 0 = mati, 1 = semua, 2 = satu
+var history = [];    // untuk tombol sebelumnya saat acak
+
+function extOf(name) {
+  var m = name.toLowerCase().match(/\.([a-z0-9]+)$/);
+  return m ? m[1] : "";
+}
+
+function kindOf(file) {
+  var e = extOf(file.name);
+  if (VIDEO_EXT.indexOf(e) >= 0 || file.type.indexOf("video/") === 0) return "video";
+  if (AUDIO_EXT.indexOf(e) >= 0 || file.type.indexOf("audio/") === 0) return "audio";
+  return null;
+}
+
+function fmt(sec) {
+  if (!isFinite(sec) || sec < 0) return "0:00";
+  sec = Math.floor(sec);
+  var h = Math.floor(sec / 3600);
+  var m = Math.floor((sec % 3600) / 60);
+  var s = sec % 60;
+  var ss = (s < 10 ? "0" : "") + s;
+  if (h) return h + ":" + (m < 10 ? "0" : "") + m + ":" + ss;
+  return m + ":" + ss;
+}
+
+// Urutan alami: "2.mp4" sebelum "10.mp4", subfolder mengelompok menurut jalurnya.
+function natural(a, b) {
+  return a.path.localeCompare(b.path, "id", { numeric: true, sensitivity: "base" });
+}
+
+function addFiles(fileList, replace) {
+  var fresh = [];
+  for (var i = 0; i < fileList.length; i++) {
+    var f = fileList[i];
+    var kind = kindOf(f);
+    if (!kind) continue;
+    fresh.push({
+      file: f,
+      name: f.name,
+      path: f.webkitRelativePath || f.name,
+      kind: kind,
+      risky: RISKY_EXT.indexOf(extOf(f.name)) >= 0,
+      url: null
+    });
+  }
+  fresh.sort(natural);
+  if (!fresh.length) {
+    alert("Tidak ada berkas video/lagu yang dikenali di pilihan itu.");
+    return;
+  }
+  if (replace) {
+    items.forEach(function (it) { if (it.url) URL.revokeObjectURL(it.url); });
+    items = fresh;
+    current = -1;
+    history = [];
+  } else {
+    var playing = items[current] || null;
+    items = items.concat(fresh).sort(natural);
+    current = playing ? items.indexOf(playing) : -1;
+  }
+  render();
+  if (current < 0) playAt(0);
+}
+
+function render() {
+  var q = $("search").value.trim().toLowerCase();
+  var list = $("list");
+  list.innerHTML = "";
+  var shown = 0;
+  items.forEach(function (it, i) {
+    if (q && it.path.toLowerCase().indexOf(q) < 0) return;
+    shown++;
+    var li = document.createElement("li");
+    if (i === current) li.className = "active";
+    li.innerHTML =
+      '<span class="no"></span>' +
+      '<span class="meta"><div class="name"></div><div class="path"></div></span>' +
+      '<span class="kind"></span>' +
+      '<button class="del" title="Hapus dari daftar">✕</button>';
+    li.querySelector(".no").textContent = String(i + 1);
+    li.querySelector(".name").textContent = (i === current ? "▶ " : "") + it.name;
+    li.querySelector(".path").textContent = it.path;
+    var badge = li.querySelector(".kind");
+    badge.textContent = it.risky
+      ? extOf(it.name).toUpperCase() + "?"
+      : (it.kind === "video" ? "VIDEO" : "AUDIO");
+    if (it.risky) {
+      badge.className = "kind warn";
+      badge.title = "Format ini sering tidak didukung browser";
+    }
+    li.addEventListener("click", function () { playAt(i); });
+    li.querySelector(".del").addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      removeAt(i);
+    });
+    list.appendChild(li);
+  });
+  $("count").textContent = items.length
+    ? "· " + items.length + " berkas" + (q ? " · tampil " + shown : "")
+    : "";
+  $("empty").style.display = items.length ? "none" : "block";
+  var active = list.querySelector("li.active");
+  if (active) active.scrollIntoView({ block: "nearest" });
+}
+
+function removeAt(i) {
+  var gone = items.splice(i, 1)[0];
+  if (gone && gone.url) URL.revokeObjectURL(gone.url);
+  if (i === current) {
+    current = -1;
+    player.pause();
+    player.removeAttribute("src");
+    player.load();
+    $("nowTitle").textContent = "Belum ada yang diputar";
+    $("nowPath").textContent = "";
+    document.title = "Gezy Playlist — Playlist Folder Lokal";
+    updateFace();
+  } else if (i < current) {
+    current--;
+  }
+  render();
+}
+
+function playAt(i) {
+  if (i < 0 || i >= items.length) return;
+  if (current >= 0 && current !== i) history.push(current);
+  current = i;
+  var it = items[i];
+  if (!it.url) it.url = URL.createObjectURL(it.file);
+  player.src = it.url;
+  player.playbackRate = parseFloat($("speed").value);
+  $("nowTitle").textContent = it.name;
+  $("nowPath").textContent = it.path + "  ·  " + (i + 1) + " dari " + items.length;
+  document.title = "▶ " + it.name + " — Gezy Playlist";
+  if ("mediaSession" in navigator && window.MediaMetadata) {
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: it.name,
+      artist: "Gezy Playlist"
+    });
+  }
+  var p = player.play();
+  if (p && p.catch) p.catch(function () { /* ditangani event error */ });
+  updateFace();
+  render();
+}
+
+function nextIndex(auto) {
+  if (!items.length) return -1;
+  if (auto && repeat === 2) return current;
+  if (shuffle) {
+    if (items.length === 1) return 0;
+    var n;
+    do { n = Math.floor(Math.random() * items.length); } while (n === current);
+    return n;
+  }
+  var next = current + 1;
+  if (next < items.length) return next;
+  return (repeat === 1 || !auto) ? 0 : -1;
+}
+
+function goNext(auto) {
+  var n = nextIndex(auto);
+  if (n < 0) { player.pause(); return; }
+  playAt(n);
+}
+
+function goPrev() {
+  if (!items.length) return;
+  if (player.currentTime > 4) { player.currentTime = 0; return; }
+  if (shuffle && history.length) { playAt(history.pop()); return; }
+  playAt(current <= 0 ? items.length - 1 : current - 1);
+}
+
+function updateFace() {
+  var it = items[current];
+  var isAudio = !!(it && it.kind === "audio");
+  $("audioFace").className =
+    "audioFace" + (isAudio ? " show" : "") +
+    (isAudio && !player.paused ? " playing" : "");
+  if (isAudio) $("audioTitle").textContent = it.name;
+  $("play").textContent = player.paused ? "▶" : "⏸";
+}
+
+// --- Event pemutar ---
+player.addEventListener("ended", function () { goNext(true); });
+player.addEventListener("error", function () {
+  var it = items[current];
+  if (!it) return;
+  $("nowPath").textContent =
+    "Gagal diputar browser (format tidak didukung): " + it.path +
+    " — lanjut ke berikutnya…";
+  setTimeout(function () { goNext(true); }, 1200);
+});
+player.addEventListener("play", updateFace);
+player.addEventListener("pause", updateFace);
+player.addEventListener("loadedmetadata", function () {
+  $("tDur").textContent = fmt(player.duration);
+});
+player.addEventListener("timeupdate", function () {
+  $("tCur").textContent = fmt(player.currentTime);
+  if (player.duration) {
+    $("seek").value = String(Math.round(player.currentTime / player.duration * 1000));
+  }
+});
+
+// --- Kontrol ---
+$("seek").addEventListener("input", function (e) {
+  if (player.duration) player.currentTime = Number(e.target.value) / 1000 * player.duration;
+});
+$("vol").addEventListener("input", function (e) {
+  player.volume = Number(e.target.value) / 100;
+});
+$("speed").addEventListener("change", function (e) {
+  player.playbackRate = parseFloat(e.target.value);
+});
+$("play").addEventListener("click", function () {
+  if (current < 0) { if (items.length) playAt(0); return; }
+  if (player.paused) player.play(); else player.pause();
+});
+$("next").addEventListener("click", function () { goNext(false); });
+$("prev").addEventListener("click", goPrev);
+$("shuffle").addEventListener("click", function (e) {
+  shuffle = !shuffle;
+  e.currentTarget.classList.toggle("on", shuffle);
+});
+$("repeat").addEventListener("click", function (e) {
+  repeat = (repeat + 1) % 3;
+  e.currentTarget.textContent = "🔁 Ulang: " + ["mati", "semua", "satu"][repeat];
+  e.currentTarget.classList.toggle("on", repeat > 0);
+});
+$("full").addEventListener("click", function () {
+  var stage = $("stage");
+  if (document.fullscreenElement) document.exitFullscreen();
+  else if (stage.requestFullscreen) stage.requestFullscreen();
+});
+$("pip").addEventListener("click", function () {
+  if (!document.pictureInPictureEnabled || !player.requestPictureInPicture) {
+    alert("Picture-in-picture tidak tersedia di browser ini.");
+    return;
+  }
+  var p = document.pictureInPictureElement
+    ? document.exitPictureInPicture()
+    : player.requestPictureInPicture();
+  if (p && p.catch) {
+    p.catch(function () {
+      alert("Picture-in-picture tidak tersedia untuk berkas ini.");
+    });
+  }
+});
+$("search").addEventListener("input", render);
+
+// --- Membuka folder / berkas ---
+$("openFolder").addEventListener("click", function () { $("folderInput").click(); });
+$("addFiles").addEventListener("click", function () { $("fileInput").click(); });
+$("folderInput").addEventListener("change", function (e) {
+  addFiles(e.target.files, true);
+  e.target.value = "";
+});
+$("fileInput").addEventListener("change", function (e) {
+  addFiles(e.target.files, false);
+  e.target.value = "";
+});
+$("clear").addEventListener("click", function () {
+  items.forEach(function (it) { if (it.url) URL.revokeObjectURL(it.url); });
+  items = [];
+  current = -1;
+  history = [];
+  player.pause();
+  player.removeAttribute("src");
+  player.load();
+  $("nowTitle").textContent = "Belum ada yang diputar";
+  $("nowPath").textContent = "Buka folder atau seret berkas ke halaman ini untuk mulai.";
+  document.title = "Gezy Playlist — Playlist Folder Lokal";
+  updateFace();
+  render();
+});
+
+// --- Seret & letakkan folder/berkas (rekursif) ---
+function filesFromEntry(entry, out) {
+  if (entry.isFile) {
+    return new Promise(function (resolve) {
+      entry.file(function (f) {
+        try {
+          Object.defineProperty(f, "webkitRelativePath", {
+            value: entry.fullPath.replace(/^\//, "")
+          });
+        } catch (err) { /* jalur relatif opsional */ }
+        out.push(f);
+        resolve();
+      }, function () { resolve(); });
+    });
+  }
+  if (entry.isDirectory) {
+    var reader = entry.createReader();
+    var readBatch = function () {
+      return new Promise(function (resolve) {
+        reader.readEntries(resolve, function () { resolve([]); });
+      }).then(function (batch) {
+        if (!batch.length) return null;
+        var chain = Promise.resolve();
+        batch.forEach(function (child) {
+          chain = chain.then(function () { return filesFromEntry(child, out); });
+        });
+        return chain.then(readBatch);
+      });
+    };
+    return readBatch();
+  }
+  return Promise.resolve();
+}
+
+["dragenter", "dragover"].forEach(function (ev) {
+  document.addEventListener(ev, function (e) {
+    e.preventDefault();
+    document.body.classList.add("dragging");
+  });
+});
+["dragleave", "drop"].forEach(function (ev) {
+  document.addEventListener(ev, function (e) {
+    e.preventDefault();
+    document.body.classList.remove("dragging");
+  });
+});
+document.addEventListener("drop", function (e) {
+  var out = [];
+  var entries = [];
+  if (e.dataTransfer && e.dataTransfer.items) {
+    for (var i = 0; i < e.dataTransfer.items.length; i++) {
+      var item = e.dataTransfer.items[i];
+      var entry = item.webkitGetAsEntry ? item.webkitGetAsEntry() : null;
+      if (entry) entries.push(entry);
+    }
+  }
+  var done = function () {
+    if (out.length) addFiles(out, items.length === 0);
+  };
+  if (entries.length) {
+    var chain = Promise.resolve();
+    entries.forEach(function (entry) {
+      chain = chain.then(function () { return filesFromEntry(entry, out); });
+    });
+    chain.then(done);
+  } else if (e.dataTransfer) {
+    for (var j = 0; j < e.dataTransfer.files.length; j++) {
+      out.push(e.dataTransfer.files[j]);
+    }
+    done();
+  }
+});
+
+// --- Pintasan papan ketik ---
+document.addEventListener("keydown", function (e) {
+  var tag = document.activeElement && document.activeElement.tagName;
+  if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+  var k = e.key.toLowerCase();
+  if (k === " " || k === "k") { e.preventDefault(); $("play").click(); }
+  else if (k === "n") goNext(false);
+  else if (k === "p") goPrev();
+  else if (k === "arrowright") player.currentTime += 10;
+  else if (k === "arrowleft") player.currentTime -= 10;
+  else if (k === "f") $("full").click();
+  else if (k === "m") player.muted = !player.muted;
+});
+
+// --- Tombol media di papan ketik / sistem ---
+if ("mediaSession" in navigator) {
+  try {
+    navigator.mediaSession.setActionHandler("nexttrack", function () { goNext(false); });
+    navigator.mediaSession.setActionHandler("previoustrack", goPrev);
+    navigator.mediaSession.setActionHandler("play", function () { player.play(); });
+    navigator.mediaSession.setActionHandler("pause", function () { player.pause(); });
+  } catch (err) { /* tidak semua browser mendukung semua aksi */ }
+}
+
+render();
+</script>
+</body>
+</html>
