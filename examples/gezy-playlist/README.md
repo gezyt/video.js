@@ -30,6 +30,32 @@ tidak boleh membaca folder diam-diam, jadi foldernya harus dipilih sendiri
 lewat dialog pemilih berkas. Sesudah dipilih, semua berkas media di folder
 itu — termasuk subfolder — masuk daftar putar.
 
+## Tombol di menu Linux (Mint/Ubuntu/dll.)
+
+Supaya tidak perlu membuka berkasnya manual, pasang tombol **Gezy Playlist**
+di menu aplikasi. Dari akar repo:
+
+```bash
+git pull
+sh examples/gezy-playlist/install-linux.sh
+```
+
+(Jalankan lewat `sh`, karena izin eksekusi berkas tidak selalu ikut
+tersimpan di repo; `chmod +x` boleh juga kalau mau.)
+
+Pemasang itu menulis berkas
+`~/.local/share/applications/gezy-playlist.desktop` dengan ikon `icon.svg`
+di folder ini, dan tombolnya membuka `index.html` dengan browser bawaan —
+folder clone boleh di mana saja. Sesudah terpasang, buka menu aplikasi lalu
+cari **Gezy Playlist**, atau lihat di kategori **Sound & Video**. Klik kanan
+namanya untuk menambahkannya ke favorit atau panel.
+
+Untuk menghapus tombolnya:
+
+```bash
+sh examples/gezy-playlist/install-linux.sh --uninstall
+```
+
 ## Fitur
 
 - **Buka Folder** (termasuk subfolder), **Tambah Berkas**, dan seret &
